@@ -1,0 +1,28 @@
+Version: GIF87a
+Logical Screen Size: 3 x 5
+Global Color Table: true
+Color Resolution: 3
+Sort Flag: false
+Size of Global Color Table: 4
+Background Color Index: 0
+Pixel Aspect Ratio: Unknown
+
+Global Color Table:
+	  0: (0, 0, 0)
+	  1: (249, 249, 249)
+	  2: (255, 255, 255)
+	  3: (255, 255, 255)
+
+Frames:
+Image Top-Left Corner: (0, 0)
+Image Size: 3 x 5
+Local Color Table: false
+Interlaced: false
+Sort flag: false
+Size of Local Color Table: 0
+Image:
+	  0  2  2
+	  2  0  2
+	  2  2  2
+	  2  2  2
+	  2  2  2
