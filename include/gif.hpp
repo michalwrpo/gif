@@ -25,7 +25,7 @@ public:
         uint16_t imgWidth{};
         uint16_t imgHeight{};
         uint16_t LCTSize{};
-        
+
         std::vector<Color> localColorTable{};
         std::vector<uint8_t> colorIndices{};
     };
@@ -35,6 +35,7 @@ public:
     GIF(std::string filename);
 
     void print(bool printImages) const;
+    void play() const;
 
     void setLSDFlags(uint8_t flagsByte); // colorResolution, isGCTSorted, GCTSize
 
@@ -62,12 +63,13 @@ private:
 
     bool GCTSorted{ false };
 
-    uint16_t logicalScreenWidth{};
-    uint16_t logicalScreenHeight{};
-    uint16_t GCTSize{};
     uint8_t colorResolution{};
     uint8_t BGColorIndex{};
     uint8_t pixelAspectRatio{};
+    uint16_t logicalScreenWidth{};
+    uint16_t logicalScreenHeight{};
+    uint16_t GCTSize{};
+    uint16_t repetitions{};
 
     std::string version{ "GIF87a" };
 

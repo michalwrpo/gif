@@ -4,10 +4,12 @@
 #include "gif_flags.hpp"
 #include "lzw.hpp"
 
+#include <chrono>
 #include <exception>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <thread>
 
 #ifdef _WIN32
     #include <io.h>
@@ -21,14 +23,14 @@ void GIF::handleExtension(std::istream& gifstrm, Frame& f) {
     uint8_t extType{};
     gifstrm.read(reinterpret_cast<char*>(&extType), sizeof(uint8_t));
     uint8_t blockSize{};
+    gifstrm.read(reinterpret_cast<char*>(&blockSize), sizeof(uint8_t));
 
     switch (extType) {
-    case 0x01:
+    case 0x01: // Plain Text
         this->ignoredExtensions.push_back("Plain Text Extension");       
         break;
     case 0xF9: // Graphic Control
         {
-            gifstrm.read(reinterpret_cast<char*>(&blockSize), sizeof(uint8_t));
             uint8_t flags{};
             gifstrm.read(reinterpret_cast<char*>(&flags), sizeof(uint8_t));
             f.disposal = GIFMasks::GCont::disposalMethod(flags);
@@ -39,31 +41,45 @@ void GIF::handleExtension(std::istream& gifstrm, Frame& f) {
             gifstrm.ignore(1);
         }
         return;
-    case 0xFE: // comment
+    case 0xFE: // Comment
         {
             char data[256];
             std::string comment{};
 
-            do {
-                gifstrm.read(reinterpret_cast<char*>(&blockSize), sizeof(uint8_t));
+            while (blockSize > 0) {
                 gifstrm.read(data, blockSize);
                 comment += data;
-            } while (blockSize > 0);
+                gifstrm.read(reinterpret_cast<char*>(&blockSize), sizeof(uint8_t));
+            }
             comments.push_back(comment);
         }
         return;
-    case 0xFF:
-        this->ignoredExtensions.push_back("Application Extension");       
+    case 0xFF: // Application Extension
+        {
+            char appName[12];
+            gifstrm.read(appName, 11);
+            appName[11] = '\0';
+
+            std::string app { appName };
+            if (app == "NETSCAPE2.0") {
+                gifstrm.ignore(2);
+                gifstrm.read(reinterpret_cast<char*>(&repetitions), sizeof(uint16_t));
+                gifstrm.ignore(1);
+                return;
+            } 
+            this->ignoredExtensions.push_back("Application Extension " + app);
+            gifstrm.read(reinterpret_cast<char*>(&blockSize), sizeof(uint8_t));
+        }
         break;
     default:
         this->ignoredExtensions.push_back("Unknown: " + std::to_string(extType));
         break;
     }
     
-    do {
-        gifstrm.read(reinterpret_cast<char*>(&blockSize), sizeof(uint8_t));
+    while (blockSize > 0) {
         gifstrm.ignore(blockSize);
-    } while (blockSize > 0);
+        gifstrm.read(reinterpret_cast<char*>(&blockSize), sizeof(uint8_t));
+    }
 }
 
 void GIF::readImage(std::istream& gifstrm, Frame& f) {
@@ -109,9 +125,7 @@ void GIF::readImage(std::istream& gifstrm, Frame& f) {
         gifstrm.read(reinterpret_cast<char*>(&blockSize), sizeof(uint8_t));
     }
     
-    if (frames.size() < 1) {
-        f.colorIndices = decode_lzw(imgData, startingBits);
-    }
+    f.colorIndices = decode_lzw(imgData, startingBits);
 
     this->frames.push_back(f);
     f = {};
@@ -183,6 +197,7 @@ void GIF::print(bool printImages) const {
 
     std::cout << "Version: " << version << "\n";
     std::cout << "Logical Screen Size: " << logicalScreenWidth << " x " << logicalScreenHeight << "\n";
+    std::cout << "Repetitions: " << (repetitions > 0 ? std::to_string(repetitions) : "Infinite") << "\n"; 
     std::cout << "Global Color Table: " << (GCTSize > 0) << "\n";
     std::cout << "Color Resolution: " << static_cast<int>(colorResolution) << "\n";
     std::cout << "Sort Flag: " << GCTSorted << "\n";
@@ -227,11 +242,11 @@ void GIF::print(bool printImages) const {
                     : std::string{"None"}) << "\n";
         std::cout << "Size of Local Color Table: " << f.LCTSize << "\n"; 
 
-        if (f.LCTSize > 0) {
-            std::cout << "\nLocal Color Table:\n";
-            for (uint16_t i = 0; i < f.LCTSize; ++i)
-                std::cout << "\t" << std::setw(3) << i << ": " << f.localColorTable[i] << "\n";
-        }
+        // if (f.LCTSize > 0) {
+        //     std::cout << "\nLocal Color Table:\n";
+        //     for (uint16_t i = 0; i < f.LCTSize; ++i)
+        //         std::cout << "\t" << std::setw(3) << i << ": " << f.localColorTable[i] << "\n";
+        // }
 
 
 
@@ -244,6 +259,11 @@ void GIF::print(bool printImages) const {
             for (size_t i = 0; i < f.colorIndices.size(); ++i) {
                 if (i > 0 && i % f.imgWidth == 0) std::cout << "\n\t";
     
+                if (f.transparent && f.colorIndices[i] == f.transparentColor)  {
+                    std::cout << "  ";
+                    continue;
+                }
+
                 if (tty) {
                     Color c{};
                     if (f.LCTSize > 0) c = f.localColorTable[f.colorIndices[i]];
@@ -253,6 +273,7 @@ void GIF::print(bool printImages) const {
                                     + std::to_string(c.g) + ";"
                                     + std::to_string(c.b);
         
+                    
                     std::cout << "\x1B[48;2;" << color << "m\x1B[38;2;" << color << "m  \x1B[49m\x1B[39m";
                 } else {
                     std::cout << std::setw(3) << static_cast<int>(f.colorIndices[i]);
@@ -278,6 +299,46 @@ void GIF::print(bool printImages) const {
         std::cout << "\b\b  \n";
     }
 
+}
+
+void GIF::play() const {
+    for (size_t j = 0; j < frames.size(); ++j) {
+        std::cout << "\x1B[1;1H";
+        Frame f = frames[j];
+        std::vector<uint8_t> pixels{ f.colorIndices };
+
+        if (pixels.empty()) {
+            for (size_t i = j; i > 0; --i) {
+
+                if (!frames[i - 1].colorIndices.empty()) {
+                    pixels = frames[i - 1].colorIndices;
+                    break;
+                }
+            }
+        }
+
+        for (size_t i = 0; i < pixels.size(); ++i) {
+            if (i > 0 && i % f.imgWidth == 0) std::cout << "\n\t";
+
+            if (f.transparent && pixels[i] == f.transparentColor)  {
+                std::cout << "  ";
+                continue;
+            }
+
+            Color c{};
+            if (f.LCTSize > 0) c = f.localColorTable[pixels[i]];
+            else c = globalColorTable[pixels[i]];
+
+            std::string color = std::to_string(c.r) + ";"
+                            + std::to_string(c.g) + ";"
+                            + std::to_string(c.b);
+
+            
+            std::cout << "\x1B[48;2;" << color << "m\x1B[38;2;" << color << "m  \x1B[49m\x1B[39m";
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(f.delay * 10));
+    }
 }
 
 

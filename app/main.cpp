@@ -12,7 +12,11 @@ int main(int argc, char** argv) {
 
     try {
         GIF gif{argv[1]};
-        gif.print(true);
+        if (argc > 2) {
+            while (true) {
+                gif.play();
+            }
+        } else gif.print(false);
     } catch (GIFException* e) {
         std::cerr << argv[1] << ": " << e->what() << "\n";
         return 2;
